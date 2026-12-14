@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f5f5f7">
+<title>Ask the speaker</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; background: #f5f5f7; color: #1d1d1f;
+    font-family: -apple-system, system-ui, Roboto, sans-serif; display: flex; justify-content: center; }
+  main { width: 100%; max-width: 480px; padding: 24px 20px; display: flex; flex-direction: column; gap: 16px; }
+  h1 { margin: 0; font-size: 1.5rem; }
+
+  .tabs { display: flex; background: #e5e5ea; border-radius: 12px; padding: 4px; }
+  .tabs button { flex: 1; padding: 10px; border: 0; border-radius: 9px; background: transparent;
+    font: inherit; font-weight: 600; color: #6e6e73; cursor: pointer; }
+  .tabs button.active { background: #fff; color: #1d1d1f; box-shadow: 0 1px 3px #0002; }
+
+  form { display: none; flex-direction: column; gap: 14px; }
+  form.active { display: flex; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  label, .label { font-size: .85rem; font-weight: 600; color: #6e6e73; }
+  input, textarea { width: 100%; font: inherit; font-size: 1rem; padding: 12px 14px; border: 1px solid #d2d2d7;
+    border-radius: 12px; background: #fff; color: inherit; }
+  input:focus, textarea:focus { outline: 2px solid #2563eb; border-color: transparent; }
+  textarea { min-height: 120px; resize: vertical; }
+  .count { text-align: right; font-size: .8rem; color: #86868b; }
+  .submit { font: inherit; font-size: 1.1rem; font-weight: 600; padding: 15px; border: 0; border-radius: 12px;
+    background: #2563eb; color: #fff; cursor: pointer; width: 100%; }
+  .submit:disabled { opacity: .5; }
+
+  .stars { display: flex; justify-content: space-between; }
+  .stars button { font-size: 2.6rem; line-height: 1; background: none; border: 0; padding: 4px; cursor: pointer;
+    color: #d2d2d7; transition: transform .1s; }
+  .stars button.on { color: #f59e0b; }
+  .stars button:active { transform: scale(1.2); }
+  .starLabel { text-align: center; color: #6e6e73; min-height: 1.3em; margin-top: -6px; }
+
+  .msg { min-height: 1.4em; text-align: center; font-weight: 500; }
+  .msg.ok { color: #15803d; } .msg.err { color: #dc2626; }
+</style>
+</head>
+<body>
+<main>
+  <h1>👋 Talk to the speaker</h1>
+
+  <div class="field">
+    <label for="name">Your name (optional)</label>
+    <input id="name" maxlength="40" autocomplete="name" placeholder="Anonymous">
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button type="button" class="active" data-tab="askForm">💬 Ask a question</button>
+    <button type="button" data-tab="fbForm">⭐ Give feedback</button>
+  </div>
+
+  <!-- Ask a question -->
+  <form id="askForm" class="active">
+    <div class="field">
+      <label for="text">Question</label>
+      <textarea id="text" maxlength="300" required placeholder="Type your question…"></textarea>
+      <div class="count"><span id="n">0</span>/300</div>
+    </div>
+    <button class="submit" type="submit">Send question</button>
+    <div class="msg" id="askMsg"></div>
+  </form>
+
+  <!-- Feedback -->
+  <form id="fbForm">
+    <div class="field">
+      <span class="label">How was the talk?</span>
+      <div class="stars" id="stars">
+        <button type="button" data-v="1" aria-label="1 star">★</button>
+        <button type="button" data-v="2" aria-label="2 stars">★</button>
+        <button type="button" data-v="3" aria-label="3 stars">★</button>
+        <button type="button" data-v="4" aria-label="4 stars">★</button>
+        <button type="button" data-v="5" aria-label="5 stars">★</button>
+      </div>
+      <div class="starLabel" id="starLabel"></div>
+    </div>
+    <div class="field">
+      <label for="comment">Comments (optional)</label>
+      <textarea id="comment" maxlength="500" placeholder="What did you like? What could be better?"></textarea>
+    </div>
+    <button class="submit" type="submit">Send feedback</button>
+    <div class="msg" id="fbMsg"></div>
+  </form>
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const nameEl = $("name");
+  nameEl.value = localStorage.getItem("ask-name") || "";
+
+  // Random per-device id, so re-sending feedback updates it instead of counting twice.
+  let device = localStorage.getItem("ask-device");
+  if (!device) {
+    device = crypto.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2));
+    localStorage.setItem("ask-device", device);
+  }
+
+  // Tabs (also reachable directly with /ask#feedback)
+  function showTab(id) {
+    document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === id));
+    document.querySelectorAll("form").forEach(f => f.classList.toggle("active", f.id === id));
+  }
+  document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  if (location.hash === "#feedback") showTab("fbForm");
+
+  async function submit(path, body, msgEl, btn) {
+    btn.disabled = true; msgEl.textContent = ""; msgEl.className = "msg";
+    try {
+      localStorage.setItem("ask-name", nameEl.value.trim());
+      const r = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, name: nameEl.value.trim() }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Could not send (" + r.status + ")");
+      return j;
+    } catch (err) {
+      msgEl.textContent = err.message === "Failed to fetch" ? "Can't reach the speaker — are you on the same Wi-Fi?" : err.message;
+      msgEl.className = "msg err";
+      return null;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ---- Ask ----
+  const textEl = $("text");
+  textEl.addEventListener("input", () => $("n").textContent = textEl.value.length);
+  $("askForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const text = textEl.value.trim();
+    if (!text) return;
+    const ok = await submit("/ask", { text }, $("askMsg"), e.submitter || e.target.querySelector(".submit"));
+    if (ok) {
+      textEl.value = ""; $("n").textContent = "0";
+      $("askMsg").textContent = "✓ Sent! Feel free to ask another."; $("askMsg").className = "msg ok";
+    }
+  });
+
+  // ---- Feedback ----
+  const LABELS = ["", "Not great", "Okay", "Good", "Very good", "Excellent!"];
+  let rating = +localStorage.getItem("fb-rating") || 0;
+  $("comment").value = localStorage.getItem("fb-comment") || "";
+  const paintStars = () => {
+    document.querySelectorAll("#stars button").forEach(b => b.classList.toggle("on", +b.dataset.v <= rating));
+    $("starLabel").textContent = LABELS[rating];
+  };
+  document.querySelectorAll("#stars button").forEach(b =>
+    b.addEventListener("click", () => { rating = +b.dataset.v; paintStars(); }));
+  paintStars();
+
+  $("fbForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    if (!rating) { $("fbMsg").textContent = "Tap the stars to rate the talk."; $("fbMsg").className = "msg err"; return; }
+    const comment = $("comment").value.trim();
+    const res = await submit("/feedback", { rating, comment, device }, $("fbMsg"), e.submitter || e.target.querySelector(".submit"));
+    if (res) {
+      localStorage.setItem("fb-rating", rating);
+      localStorage.setItem("fb-comment", comment);
+      $("fbMsg").textContent = res.updated ? "✓ Feedback updated. Thank you!" : "✓ Thank you for your feedback!";
+      $("fbMsg").className = "msg ok";
+    }
+  });
+</script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#111">
 <title>Presenter Remote</title>
@@ -24,6 +25,39 @@
   .row button { flex: 1; padding: 16px 0; background: #222; font-size: .95rem; }
   #timerBtn { background: #1f3d2b; }
   .hint { text-align: center; color: #555; font-size: .75rem; margin: 0; }
+  #qBtn { background: #3b2a5c; position: relative; }
+  #qBtn.new { background: #6d28d9; }
+  .badge { display: inline-block; min-width: 1.5em; padding: 1px 6px; margin-left: 4px; border-radius: 99px;
+    background: #fff; color: #111; font-size: .8rem; font-weight: 700; }
+  .badge:empty { display: none; }
+
+  /* Questions panel */
+  #panel { position: fixed; inset: 0; background: #111; display: none; flex-direction: column;
+    padding: 12px; gap: 10px; z-index: 10; }
+  #panel.open { display: flex; }
+  #panel header h2 { margin: 0; font-size: 1.3rem; }
+  #panel header button { padding: 10px 16px; background: #333; font-size: .95rem; }
+  #showJoin { padding: 14px; background: #1e3a8a; font-size: .95rem; }
+    .q { background: #1c1c1e; border-radius: 14px; padding: 12px 14px; }
+  .q.done { opacity: .45; }
+  .q .meta { font-size: .78rem; color: #999; margin-bottom: 4px; }
+  .q .text { font-size: 1.05rem; line-height: 1.35; overflow-wrap: anywhere; }
+  .q .btns { display: flex; gap: 8px; margin-top: 10px; }
+  .q .btns button { flex: 1; padding: 10px 0; background: #2c2c2e; font-size: .9rem; border-radius: 10px; }
+  .empty { color: #666; text-align: center; margin-top: 30px; line-height: 1.5; white-space: pre-line; }
+  .ptabs { display: flex; background: #1c1c1e; border-radius: 12px; padding: 4px; }
+  .ptabs button { flex: 1; padding: 10px; background: transparent; border-radius: 9px; font-size: .95rem; color: #999; }
+  .ptabs button.active { background: #3a3a3c; color: #fff; }
+  .pane { flex: 1; overflow-y: auto; display: none; flex-direction: column; gap: 10px; user-select: text; -webkit-user-select: text; }
+  .pane.active { display: flex; }
+  .summary { background: #1c1c1e; border-radius: 14px; padding: 14px; display: flex; gap: 16px; align-items: center; }
+  .avg { font-size: 2.6rem; font-weight: 700; color: #f59e0b; line-height: 1; text-align: center; }
+  .avg small { display: block; font-size: .75rem; color: #999; font-weight: 400; margin-top: 4px; }
+  .bars { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: .78rem; color: #aaa; }
+  .bar { display: flex; align-items: center; gap: 6px; }
+  .bar .track { flex: 1; height: 8px; background: #2c2c2e; border-radius: 4px; overflow: hidden; }
+  .bar .fill { height: 100%; background: #f59e0b; }
+  .stars { color: #f59e0b; letter-spacing: 1px; }
 </style>
 </head>
 <body>
@@ -41,10 +75,25 @@
     <button data-action="last">Last ⏭</button>
   </div>
   <div class="row">
-    <button id="timerBtn">⏱ Start timer</button>
+    <button id="timerBtn">⏱ Timer</button>
+    <button id="qBtn">💬 Audience<span class="badge" id="badge"></span></button>
     <button data-action="exit">✕ Esc</button>
   </div>
   <p class="hint">Swipe left = next, right = previous</p>
+
+  <div id="panel">
+    <header>
+      <h2>💬 Audience</h2>
+      <button id="closePanel">✕ Close</button>
+    </header>
+    <button id="showJoin">📺 Show audience QR on the computer screen</button>
+    <div class="ptabs">
+      <button class="active" data-pane="qList">Questions <span class="badge" id="badge2"></span></button>
+      <button data-pane="fbPane">⭐ Feedback <span class="badge" id="fbCount"></span></button>
+    </div>
+    <div id="qList" class="pane active"></div>
+    <div id="fbPane" class="pane"></div>
+  </div>
 
 <script>
   const token = new URLSearchParams(location.search).get("t");
@@ -73,7 +122,7 @@
   // ---- Swipe anywhere ------------------------------------------------------------------
   let x0 = null;
   document.addEventListener("touchstart", e => {
-    x0 = e.target.closest("input") ? null : e.touches[0].clientX;
+    x0 = (e.target.closest("input") || panel.classList.contains("open")) ? null : e.touches[0].clientX;
   }, { passive: true });
   document.addEventListener("touchend", e => {
     if (x0 === null) return;
@@ -86,15 +135,124 @@
   const timerEl = document.getElementById("timer"), timerBtn = document.getElementById("timerBtn");
   let start = null, tick = null;
   timerBtn.addEventListener("click", () => {
-    if (tick) { clearInterval(tick); tick = null; timerBtn.textContent = "⏱ Reset timer"; return; }
-    if (start && timerBtn.textContent.includes("Reset")) { start = null; timerEl.textContent = "00:00"; timerBtn.textContent = "⏱ Start timer"; return; }
+    if (tick) { clearInterval(tick); tick = null; timerBtn.textContent = "⏱ Reset"; return; }
+    if (start && timerBtn.textContent.includes("Reset")) { start = null; timerEl.textContent = "00:00"; timerBtn.textContent = "⏱ Timer"; return; }
     start = Date.now();
     tick = setInterval(() => {
       const s = Math.floor((Date.now() - start) / 1000);
       timerEl.textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
     }, 250);
-    timerBtn.textContent = "⏸ Stop timer";
+    timerBtn.textContent = "⏸ Stop";
   });
+
+  // ---- Audience Q&A ----------------------------------------------------------------------
+  // Questions come from the audience = untrusted: only ever rendered with textContent.
+  const panel = document.getElementById("panel"), qList = document.getElementById("qList"),
+        qBtn = document.getElementById("qBtn"), badge = document.getElementById("badge");
+  let lastJson = "", seenIds = new Set(), firstLoad = true;
+
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+  function render(questions) {
+    const open = questions.filter(q => !q.answered).length;
+    badge.textContent = open || "";
+    document.getElementById("badge2").textContent = open || "";
+    qList.replaceChildren();
+    if (!questions.length) {
+      qList.append(el("div", "empty", "No questions yet.\nTap the blue button to show the join QR code to your audience."));
+      return;
+    }
+    for (const q of questions) {
+      const card = el("div", "q" + (q.answered ? " done" : ""));
+      card.append(el("div", "meta", `${q.name || "Anonymous"} · ${q.time}`), el("div", "text", q.text));
+      const btns = el("div", "btns");
+      const done = el("button", "", q.answered ? "↩ Reopen" : "✓ Answered");
+      done.onclick = () => updateQ(q.id, "answered");
+      const del = el("button", "", "🗑 Delete");
+      del.onclick = () => updateQ(q.id, "delete");
+      btns.append(done, del);
+      card.append(btns);
+      qList.append(card);
+    }
+  }
+
+  async function loadQuestions() {
+    try {
+      const r = await fetch("/questions?t=" + encodeURIComponent(token), { cache: "no-store" });
+      if (!r.ok) return;
+      const qs = await r.json(), json = JSON.stringify(qs);
+      const fresh = qs.filter(q => !seenIds.has(q.id));
+      qs.forEach(q => seenIds.add(q.id));
+      if (!firstLoad && fresh.length && !panel.classList.contains("open")) {
+        qBtn.classList.add("new");
+        navigator.vibrate?.(80);
+        setStatus("💬 new question");
+      }
+      firstLoad = false;
+      if (json !== lastJson) { lastJson = json; render(qs); }
+    } catch {}
+  }
+
+  // Feedback summary
+  const fbPane = document.getElementById("fbPane"), fbCount = document.getElementById("fbCount");
+  let lastFb = "";
+  function renderFeedback(f) {
+    fbCount.textContent = f.count || "";
+    fbPane.replaceChildren();
+    if (!f.count) {
+      fbPane.append(el("div", "empty", "No feedback yet.\nThe audience can rate your talk from the same QR code."));
+      return;
+    }
+    const sum = el("div", "summary");
+    const avg = el("div", "avg", f.average.toFixed(1));
+    avg.append(el("small", "", `${f.count} rating${f.count === 1 ? "" : "s"}`));
+    const bars = el("div", "bars");
+    const max = Math.max(...f.distribution, 1);
+    for (let star = 5; star >= 1; star--) {
+      const n = f.distribution[star - 1];
+      const bar = el("div", "bar"), track = el("div", "track"), fill = el("div", "fill");
+      fill.style.width = (n / max * 100) + "%";
+      track.append(fill);
+      bar.append(el("span", "", star + "★"), track, el("span", "", String(n)));
+      bars.append(bar);
+    }
+    sum.append(avg, bars);
+    fbPane.append(sum);
+    for (const c of f.comments) {
+      const card = el("div", "q");
+      const meta = el("div", "meta");
+      meta.append(el("span", "stars", "★".repeat(c.rating)), document.createTextNode(` · ${c.name || "Anonymous"} · ${c.time}`));
+      card.append(meta, el("div", "text", c.comment));
+      fbPane.append(card);
+    }
+  }
+  async function loadFeedback() {
+    try {
+      const r = await fetch("/feedback?t=" + encodeURIComponent(token), { cache: "no-store" });
+      if (!r.ok) return;
+      const f = await r.json(), json = JSON.stringify(f);
+      if (json !== lastFb) { lastFb = json; renderFeedback(f); }
+    } catch {}
+  }
+  document.querySelectorAll(".ptabs button").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll(".ptabs button").forEach(x => x.classList.toggle("active", x === b));
+    document.querySelectorAll(".pane").forEach(p => p.classList.toggle("active", p.id === b.dataset.pane));
+  }));
+
+  async function updateQ(id, op) {
+    try { await post("/question", { id, op }); } catch (e) { setStatus("✗ " + e.message, true); }
+    loadQuestions();
+  }
+
+  qBtn.addEventListener("click", () => { panel.classList.add("open"); qBtn.classList.remove("new"); loadQuestions(); loadFeedback(); });
+  document.getElementById("closePanel").addEventListener("click", () => panel.classList.remove("open"));
+  document.getElementById("showJoin").addEventListener("click", async () => {
+    try { await post("/show-join", {}); setStatus("📺 QR opened on screen"); }
+    catch (e) { setStatus("✗ " + e.message, true); }
+  });
+  loadQuestions(); loadFeedback();
+  setInterval(loadQuestions, 3000);
+  setInterval(() => panel.classList.contains("open") && loadFeedback(), 5000);
 
   // ---- Keep phone screen awake (only works on HTTPS pages; silently ignored here) ------------------------
   const wake = async () => { try { await navigator.wakeLock?.request("screen"); } catch {} };

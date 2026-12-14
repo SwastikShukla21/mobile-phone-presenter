@@ -157,6 +157,16 @@ def matrix(text: str):
     return min((_build(ver, cw, m) for m in range(8)), key=_penalty)
 
 
+def svg(text: str, quiet: int = 4) -> str:
+    """Scalable SVG (one path, crisp edges): ideal for showing big on a projector."""
+    mod = matrix(text)
+    n = len(mod) + 2 * quiet
+    path = "".join(f"M{x + quiet},{y + quiet}h1v1h-1z"
+                   for y, row in enumerate(mod) for x, dark in enumerate(row) if dark)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" shape-rendering="crispEdges">'
+            f'<rect width="{n}" height="{n}" fill="#fff"/><path d="{path}" fill="#000"/></svg>')
+
+
 def terminal(text: str, quiet: int = 2) -> str:
     """Render as black-on-white half-block characters (2 modules per character row)."""
     mod = matrix(text)

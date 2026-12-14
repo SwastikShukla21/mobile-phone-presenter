@@ -1,6 +1,6 @@
 # Mobile Phone Presenter
 
-Turn your phone into a wireless presentation clicker for your **Mac or Windows PC** — no app to install, no extra hardware, no Python packages.
+Turn your phone into a wireless presentation clicker for your **Mac or Windows PC**, and let your audience **ask questions and give feedback** from their phones — no app to install, no extra hardware, no Python packages.
 
 Run a tiny server on your computer, scan the QR code it prints with your phone, and tap big buttons to change slides. Works with **PowerPoint, Keynote, Google Slides, PDFs**, or anything else that uses the arrow keys.
 
@@ -13,6 +13,9 @@ Run a tiny server on your computer, scan the QR code it prints with your phone, 
 - **Big NEXT / PREV buttons** plus swipe gestures (swipe left = next, swipe right = previous)
 - **First / Last** slide, **Black** screen, and **Esc** to leave the slideshow
 - **Presentation timer** on the phone
+- **Live audience Q&A**: the audience scans a QR code and sends questions straight to your phone
+- **Audience feedback**: 1–5 star ratings and comments from the same link, with a live summary on your phone
+- **Saved sessions**: questions and feedback are written to a file as they arrive, so you can read them after the talk
 - **QR code in the terminal**: scan and go, no typing IP addresses
 - **Haptic feedback** on every tap (and a double buzz if something fails)
 - **Zero dependencies**: just Python's standard library and built-in OS features
@@ -113,6 +116,40 @@ Point your phone's camera at the QR code and open the link. The `?t=…` part of
 
 Press `Ctrl+C` in the terminal to stop the server. Use a different port with `python3 server.py 9000` (macOS) or `py server.py 9000` (Windows).
 
+## Audience Q&A & feedback
+
+Your audience can send you questions and rate your talk from their own phones — they just need to be on the **same Wi-Fi** as your computer.
+
+### 1. Show the audience QR code
+
+Either:
+- on your phone remote, tap **💬 Audience → 📺 Show audience QR on the computer screen**, or
+- open **http://localhost:8765/join** in a browser on your computer.
+
+It shows a big QR code saying *"Scan to ask a question, or rate this talk"*. Press **F11** (Windows) or **⌃⌘F** (Mac) to make it full screen. A good moment is at the start (so people can ask throughout) and again at the end.
+
+> The audience link (`/ask`) is **different from your remote link**. It can only submit questions and feedback — it can never change your slides — so it's safe to put on the big screen.
+
+### 2. Audience: ask or rate
+
+Scanning opens a page with two tabs:
+- **💬 Ask a question**: type a question, with an optional name.
+- **⭐ Give feedback**: tap 1–5 stars and add an optional comment. Sending again **updates** their rating instead of counting twice.
+
+### 3. You: read them on your phone
+
+The **💬 Audience** button on your remote shows how many questions are waiting, and your phone buzzes when a new one arrives. Tap it to see:
+- **Questions**: mark each as **✓ Answered** (moves it to the bottom) or **🗑 Delete** it.
+- **⭐ Feedback**: your average rating, a breakdown by stars, and all comments.
+
+Swipes don't change slides while this panel is open. Tap **✕ Close** to get back to the remote.
+
+### 4. After the talk
+
+Everything is saved as it arrives to `sessions/session-YYYY-MM-DD-HHMM.md` in the project folder: your rating summary, every comment, and every question (with ✓ for answered ones). The `sessions/` folder is git-ignored so audience names and comments never get committed.
+
+> Questions and feedback shown on your phone are kept in memory; restarting the server starts a fresh session (and a new file).
+
 ## Starting a slideshow
 
 | App | macOS | Windows | Black works? |
@@ -145,6 +182,8 @@ Press `Ctrl+C` in the terminal to stop the server. Use a different port with `py
 | Phone can't load the page (any OS) | Both devices must be on the same Wi-Fi. Public / hotel / conference Wi-Fi often blocks devices from talking to each other — turn on your **phone's hotspot**, connect the computer to it, restart the server, and scan again. |
 | Buttons work but slides don't change | Click on the slideshow window so it has focus. |
 | Wrong IP in the link (VPN, multiple adapters) | Disconnect the VPN, or find your Wi-Fi IP (`ipconfig` on Windows, `ipconfig getifaddr en0` on macOS) and replace the IP in the link by hand. |
+| Audience can't open the Q&A page | They must be on the same Wi-Fi as your computer. If you're on your phone's hotspot, the audience can't reach it — use the venue Wi-Fi (if it allows devices to talk to each other). |
+| Audience sees **"Please wait a few seconds"** | Each device can send one question every 5 seconds, to prevent spam. |
 | Phone screen turns off mid-talk | Increase your phone's screen timeout before presenting. |
 | Port already in use | Run on another port, e.g. `py server.py 9000`. |
 
@@ -154,18 +193,26 @@ Press `Ctrl+C` in the terminal to stop the server. Use a different port with `py
  Phone (browser)                       Computer
 ┌──────────────┐   HTTP over Wi-Fi  ┌──────────────────────────────────┐
 │  index.html  │ ── POST /action ─▶ │ server.py                        │
-│  buttons,    │   {action, token}  │  checks token + whitelist        │
+│  buttons,    │ ◀─ GET /questions  │  checks token + whitelist        │
 │  swipe, timer│                    │  keys.py:                        │──▶ key press
 └──────────────┘                    │   macOS   → System Events        │
                                     │   Windows → user32 SendInput     │
                                     └──────────────────────────────────┘
+ Audience phones                                    ▲
+┌──────────────┐   POST /ask, /feedback (no token)  │
+│  ask.html    │ ───────────────────────────────────┘  → saved to sessions/*.md
+└──────────────┘
 ```
 
 - **`server.py`**: a small `http.server` that serves the remote page and accepts whitelisted actions (`next`, `prev`, …). Requests without the random per-run token are rejected, and the phone can never send arbitrary keys or scripts.
 - **`keys.py`**: presses the keys using only built-in OS features — AppleScript *System Events* on macOS, and the Win32 `SendInput` API (via `ctypes`) on Windows. Arrow/Home/End are sent as *extended* keys so Windows doesn't treat them as number-pad keys.
-- **`index.html`**: the phone remote — buttons, swipe detection, haptics, and the timer.
-- **`qr.py`**: a minimal, dependency-free QR code encoder (byte mode, error-correction level L, versions 1–5) that renders the link in the terminal with half-block characters.
+- **`index.html`**: the speaker's phone remote — buttons, swipe detection, haptics, the timer, and the Audience panel (questions + feedback summary).
+- **`ask.html`**: the audience page — ask a question or give star-rating feedback.
+- **`join.html`**: the projector page with a big "scan to ask" QR code (rendered as SVG).
+- **`qr.py`**: a minimal, dependency-free QR code encoder (byte mode, error-correction level L, versions 1–5) that renders the link in the terminal with half-block characters, and as SVG for the projector page.
 
 ## Security note
 
-Anyone who has the link (including its token) and is on the same network can change your slides, so don't share the link or QR code publicly. The token changes every time the server restarts. Traffic is plain HTTP on your local network.
+Anyone who has **your remote link** (including its token) and is on the same network can change your slides and see questions, so don't share that link or the terminal QR code. The **audience link** (`/ask`) is public by design: it can only submit questions and feedback.
+
+Audience input is treated as untrusted: it is length-limited, rate-limited per device, stripped of control characters before printing to your terminal, and only ever displayed as plain text (never HTML). The token changes every time the server restarts. Traffic is plain HTTP on your local network.
