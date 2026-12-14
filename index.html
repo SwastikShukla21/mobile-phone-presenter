@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#111">
+<title>Presenter Remote</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none;
+      -webkit-user-select: none; -webkit-touch-callout: none; }
+  html, body { margin: 0; height: 100%; background: #111; color: #eee;
+    font-family: -apple-system, system-ui, Roboto, sans-serif; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; height: 100dvh; padding: 12px; gap: 10px; }
+  header { display: flex; justify-content: space-between; align-items: center; }
+  #timer { font-size: 2rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+  #status { font-size: .85rem; color: #888; text-align: right; }
+  #status.err { color: #ff6b6b; }
+  button { border: 0; border-radius: 18px; color: #fff; font: inherit; cursor: pointer;
+    transition: transform .06s, filter .06s; }
+  button:active { transform: scale(.97); filter: brightness(1.3); }
+  #next { flex: 3; background: #2563eb; font-size: 2.4rem; font-weight: 700; }
+  #prev { flex: 1; background: #333; font-size: 1.6rem; }
+  .row { display: flex; gap: 10px; }
+  .row button { flex: 1; padding: 16px 0; background: #222; font-size: .95rem; }
+  #timerBtn { background: #1f3d2b; }
+  .hint { text-align: center; color: #555; font-size: .75rem; margin: 0; }
+</style>
+</head>
+<body>
+  <header>
+    <span id="timer">00:00</span>
+    <span id="status">Ready</span>
+  </header>
+
+  <button id="next" data-action="next">NEXT ▶</button>
+  <button id="prev" data-action="prev">◀ PREV</button>
+
+  <div class="row">
+    <button data-action="first">⏮ First</button>
+    <button data-action="black">⬛ Black</button>
+    <button data-action="last">Last ⏭</button>
+  </div>
+  <div class="row">
+    <button id="timerBtn">⏱ Start timer</button>
+    <button data-action="exit">✕ Esc</button>
+  </div>
+  <p class="hint">Swipe left = next, right = previous</p>
+
+<script>
+  const token = new URLSearchParams(location.search).get("t");
+  const statusEl = document.getElementById("status");
+  const setStatus = (text, err = false) => { statusEl.textContent = text; statusEl.className = err ? "err" : ""; };
+
+  async function post(path, body) {
+    const r = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...body, t: token }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+  }
+
+  async function send(action) {
+    navigator.vibrate?.(30);
+    try { await post("/action", { action }); setStatus("✓ " + action); }
+    catch (e) { setStatus("✗ " + e.message, true); navigator.vibrate?.([60, 40, 60]); }
+  }
+
+  document.querySelectorAll("[data-action]").forEach(b =>
+    b.addEventListener("click", () => send(b.dataset.action)));
+
+  // ---- Swipe anywhere ------------------------------------------------------------------
+  let x0 = null;
+  document.addEventListener("touchstart", e => {
+    x0 = e.target.closest("input") ? null : e.touches[0].clientX;
+  }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    x0 = null;
+    if (Math.abs(dx) > 60) send(dx < 0 ? "next" : "prev");
+  });
+
+  // ---- Elapsed-time timer ---------------------------------------------------------------
+  const timerEl = document.getElementById("timer"), timerBtn = document.getElementById("timerBtn");
+  let start = null, tick = null;
+  timerBtn.addEventListener("click", () => {
+    if (tick) { clearInterval(tick); tick = null; timerBtn.textContent = "⏱ Reset timer"; return; }
+    if (start && timerBtn.textContent.includes("Reset")) { start = null; timerEl.textContent = "00:00"; timerBtn.textContent = "⏱ Start timer"; return; }
+    start = Date.now();
+    tick = setInterval(() => {
+      const s = Math.floor((Date.now() - start) / 1000);
+      timerEl.textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+    }, 250);
+    timerBtn.textContent = "⏸ Stop timer";
+  });
+
+  // ---- Keep phone screen awake (only works on HTTPS pages; silently ignored here) ------------------------
+  const wake = async () => { try { await navigator.wakeLock?.request("screen"); } catch {} };
+  wake();
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && wake());
+</script>
+</body>
+</html>
